@@ -102,6 +102,25 @@ s2_gcc_boot() {
     make install-gcc
 }
 
+# --------------------------------------------- stage 2b: GNU make 3.82 (helper)
+# glibc-2.3.6's manual/Makefile trips make>=4.3's fatal "mixed implicit and
+# normal rules" check; Ingenic built with a 3.8x-era make. Build make-3.82
+# natively (small, ~1 min) and use it for the glibc build.
+s2b_make382() {
+    cd "$BUILD"
+    if [ ! -x "$BUILD/make382/bin/make" ]; then
+        [ -f "$SRC/make-3.82.tar.gz" ] || wget -q "https://mirrors.kernel.org/gnu/make/make-3.82.tar.gz" -O "$SRC/make-3.82.tar.gz" \
+            || wget -q "https://ftp.gnu.org/gnu/make/make-3.82.tar.gz" -O "$SRC/make-3.82.tar.gz"
+        rm -rf make-3.82 make382-build
+        tar xzf "$SRC/make-3.82.tar.gz"
+        mkdir -p make382-build && cd make382-build
+        ../make-3.82/configure --prefix="$BUILD/make382"
+        make CFLAGS="-O2 -std=gnu89 -fpermissive -w" -j"$JOBS"
+        make install
+    fi
+    "$BUILD/make382/bin/make" --version | head -1
+}
+
 # --------------------------------------------------------------- stage 3: glibc
 s3_glibc() {
     export PATH="$INSTALL/bin:$PATH"
@@ -117,6 +136,45 @@ s3_glibc() {
         sed -i 's/^    3\.79\* | 3\.\[89\]\*)/    3.79* | 3.[89]* | [4-9]*)/' "$GLIBC_VER/configure"
         grep -q '3.79\* | 3.\[89\]\* | \[4-9\]\*' "$GLIBC_VER/configure" || {
             echo "glibc configure make-version patch failed"; exit 1; }
+    fi
+    # Reconstructed "glibc-2.3.6-jz.patch" part 1: mips32 internal_syscall5/6/7
+    # pass extra args (e.g. the 64-bit __LONG_LONG_PAIR halves) as "m" memory
+    # operands + lw — gcc 4.1.2 rejects expressions like (offset >> 31) there
+    # ("memory input N is not directly addressable"). The shipped Ingenic/vendor
+    # libc code (disassembly of pwrite: subu/sw %6/sw %7/li/syscall/addiu with
+    # no lw) proves they used register operands + direct sw instead. Patch the
+    # macros accordingly so our rebuilt libc matches the shipped codegen.
+    local SYSDEP="$GLIBC_VER/sysdeps/unix/sysv/linux/mips/mips32/sysdep.h"
+    if ! grep -q 'RECONSTRUCTED-JZ-PATCH' "$SYSDEP"; then
+        sed -i \
+          -e '/"lw\\t\$2, %6\\n\\t"/d' \
+          -e '/"lw\\t\$8, %7\\n\\t"/d' \
+          -e '/"lw\\t\$9, %8\\n\\t"/d' \
+          -e 's/"sw\\t\$2, 16(\$29)\\n\\t"/"sw\\t%6, 16($29)\\n\\t"/' \
+          -e 's/"sw\\t\$8, 20(\$29)\\n\\t"/"sw\\t%7, 20($29)\\n\\t"/' \
+          -e 's/"sw\\t\$9, 24(\$29)\\n\\t"/"sw\\t%8, 24($29)\\n\\t"/' \
+          -e 's/"m" ((long)arg/"r" ((long)arg/g' \
+          -e '1i /* RECONSTRUCTED-JZ-PATCH: mips32 syscall 5/6/7 extra args via "r" + direct sw */' \
+          "$SYSDEP"
+        grep -q 'RECONSTRUCTED-JZ-PATCH' "$SYSDEP" || { echo "sysdep.h patch failed"; exit 1; }
+        if grep -q '"m" ((long)arg' "$SYSDEP"; then echo "sysdep.h: leftover m-constraints"; exit 1; fi
+    fi
+    # Patch csu/Makefile version-info.h rule: dash's echo interprets \n and
+    # corrupts the generated C string literals (2008 build machines used bash,
+    # whose echo passes them through). printf '%s\n' is shell-deterministic.
+    if ! grep -q "printf '%s.n' .\\\\\"Available" "$GLIBC_VER/csu/Makefile"; then
+        python3 - "$GLIBC_VER/csu/Makefile" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = 'echo "\\"Available extensions:\\\\n\\"";'
+new = "printf '%s\\n' \"\\\"Available extensions:\\\\n\\\"\";"
+assert old in s, "version-info echo line not found"
+s = s.replace(old, new)
+open(p, 'w').write(s)
+print("patched csu/Makefile version-info echo -> printf")
+PYEOF
+        grep -q "Available extensions" "$GLIBC_VER/csu/Makefile" || exit 1
     fi
     rm -rf "$BUILD/glibc-build"; mkdir -p "$BUILD/glibc-build"
     cd "$BUILD/glibc-build"
@@ -134,10 +192,10 @@ EOF
         --prefix=/usr \
         --with-headers="$HDRS" \
         --cache-file=config.cache
-    make CFLAGS="-O2" -j"$JOBS"
+    "$BUILD/make382/bin/make" CFLAGS="-O2" -j"$JOBS"
     # install into staging root, then lay out the sysroot like the guide does
     rm -rf "$BUILD/glibc-inst"; mkdir -p "$BUILD/glibc-inst"
-    make install_root="$BUILD/glibc-inst" install
+    "$BUILD/make382/bin/make" install_root="$BUILD/glibc-inst" install
     cd "$BUILD/glibc-inst"
     tar zcf "$BUILD/glibc-build/glibc-lib.tgz" lib
     ( cd "$INSTALL" && tar zxf "$BUILD/glibc-build/glibc-lib.tgz" )
@@ -215,6 +273,7 @@ case "${1:-all}" in
         stage 0 s0_unpack
         stage 1 s1_binutils
         stage 2 s2_gcc_boot
+        stage 2b s2b_make382
         stage 3 s3_glibc
         stage 4 s4_gcc_final
         stage 5 s5_fixups
@@ -226,6 +285,7 @@ case "${1:-all}" in
                 0) stage 0 s0_unpack ;;
                 1) stage 1 s1_binutils ;;
                 2) stage 2 s2_gcc_boot ;;
+                2b) stage 2b s2b_make382 ;;
                 3) stage 3 s3_glibc ;;
                 4) stage 4 s4_gcc_final ;;
                 5) stage 5 s5_fixups ;;
