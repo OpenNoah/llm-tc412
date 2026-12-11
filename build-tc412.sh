@@ -26,8 +26,8 @@ GLIBC_VER=glibc-2.3.6
 # gcc14's new C conformance errors (implicit-int, implicit-function-declaration,
 # int-conversion, ...) back to warnings; -std=gnu89 keeps old C semantics;
 # -U_FORTIFY_SOURCE avoids Debian's default _FORTIFY_SOURCE clashing with old code.
-HCF="-O2 -std=gnu89 -fpermissive -U_FORTIFY_SOURCE -w"
-HXXF="-O2 -std=gnu++98 -fpermissive -U_FORTIFY_SOURCE -w"
+HCF="-O2 -std=gnu89 -fpermissive -fcommon -U_FORTIFY_SOURCE -w"
+HXXF="-O2 -std=gnu++98 -fpermissive -fcommon -U_FORTIFY_SOURCE -w"
 
 mkdir -p "$BUILD" "$LOGS" "$INSTALL"
 
@@ -82,7 +82,7 @@ s1_binutils() {
     cd "$BUILD"
     rm -rf "$BUILD/binutils-build"; mkdir -p "$BUILD/binutils-build"
     cd "$BUILD/binutils-build"
-    "$BUILD/$BINUTILS_VER/configure" --target=mipsel-linux --prefix="$INSTALL" \
+    CFLAGS="$HCF" "$BUILD/$BINUTILS_VER/configure" --target=mipsel-linux --prefix="$INSTALL" \
         --disable-nls --disable-werror
     make CFLAGS="$HCF" -j"$JOBS"
     make install
@@ -94,7 +94,7 @@ s2_gcc_boot() {
     cd "$BUILD"
     rm -rf "$BUILD/gcc-build"; mkdir -p "$BUILD/gcc-build"
     cd "$BUILD/gcc-build"
-    "$BUILD/$GCC_VER-boot/configure" --target=mipsel-linux \
+    CFLAGS="$HCF" "$BUILD/$GCC_VER-boot/configure" --target=mipsel-linux \
         --host=x86_64-pc-linux-gnu --prefix="$INSTALL" \
         --disable-shared --disable-threads --disable-multilib \
         --enable-languages=c
@@ -110,6 +110,14 @@ s3_glibc() {
     export RANLIB="mipsel-linux-ranlib"
     # guide exports these as env; autoconf only honors them via cache file:
     cd "$BUILD"
+    # Patch glibc-2.3.6 configure: its make version check only accepts 3.79/3.8x
+    # and rejects GNU make 4.x ("too old"). Host-side build fix only; does not
+    # affect target code. Idempotent.
+    if ! grep -q '3.79\* | 3.\[89\]\* | \[4-9\]\*' "$GLIBC_VER/configure"; then
+        sed -i 's/^    3\.79\* | 3\.\[89\]\*)/    3.79* | 3.[89]* | [4-9]*)/' "$GLIBC_VER/configure"
+        grep -q '3.79\* | 3.\[89\]\* | \[4-9\]\*' "$GLIBC_VER/configure" || {
+            echo "glibc configure make-version patch failed"; exit 1; }
+    fi
     rm -rf "$BUILD/glibc-build"; mkdir -p "$BUILD/glibc-build"
     cd "$BUILD/glibc-build"
     cat > config.cache <<EOF
@@ -152,7 +160,7 @@ s4_gcc_final() {
     cd "$BUILD"
     rm -rf "$BUILD/gcc-build-final"; mkdir -p "$BUILD/gcc-build-final"
     cd "$BUILD/gcc-build-final"
-    "$BUILD/$GCC_VER-final/configure" --target=mipsel-linux \
+    CFLAGS="$HCF" CXXFLAGS="$HXXF" "$BUILD/$GCC_VER-final/configure" --target=mipsel-linux \
         --host=x86_64-pc-linux-gnu --prefix="$INSTALL" \
         --disable-multilib --enable-shared --enable-languages=c,c++ \
         --with-headers="$INSTALL/mipsel-linux/include"

@@ -73,6 +73,8 @@ must be verified by A/B against the prebuilt toolchain):
   int-conversion into errors; `-fpermissive` downgrades them back).
 - `glibc-2.3.6-jz.patch` and the `localedata-Makefile/SUPPORTED` overrides are
   unavailable; skipped (localedata not needed for bit-exact app builds).
+- glibc-2.3.6 `configure` patched to accept GNU make 4.x in its version check
+  (2003-era check only whitelists 3.79/3.8x; host-side build fix only).
 - gdb-6.0 from the guide: skipped (not needed).
 
 ## Verification plan
