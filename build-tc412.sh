@@ -140,6 +140,28 @@ s3_glibc() {
     export RANLIB="mipsel-linux-ranlib"
     # guide exports these as env; autoconf only honors them via cache file:
     cd "$BUILD"
+    # Skip sprof/sln install: they need build-dir libdl.so.2 which has no rule
+    # in this tree (profiling tools irrelevant for the sysroot). Idempotent.
+    if ! grep -q 'JZ-TOOLCHAIN-REBUILD-SKIP-SPROF' "$GLIBC_VER/elf/Makefile"; then
+        python3 - "$GLIBC_VER/elf/Makefile" <<'PYEOF'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "others\t\t= sprof sln\ninstall-bin\t= sprof\nothers-static   = sln\ninstall-rootsbin = sln\n"
+new = ("# JZ-TOOLCHAIN-REBUILD-SKIP-SPROF: sprof/sln need build-dir libdl.so.2\n"
+       "# (no rule in this tree); profiling tools are irrelevant for the sysroot.\n"
+       "others\t\t=\ninstall-bin\t=\nothers-static   =\ninstall-rootsbin =\n")
+assert old in s, "elf/Makefile sprof block not found"
+open(p, 'w').write(s.replace(old, new))
+print("patched elf/Makefile (skip sprof/sln)")
+PYEOF
+    fi
+    # crosstool libgcc_eh patch (same family Ingenic's own glibc-2.6.1 script
+    # applies): our bootstrap gcc (C-only, install-gcc) lacks libgcc_eh.a, so
+    # iconv_prog fails to link -lgcc_eh. Removes the dependency.
+    if ! grep -q 'libgcc_eh := $(libunwind)' "$GLIBC_VER/Makeconfig"; then
+        patch -Np1 -d "$GLIBC_VER" -i "$ROOT/mid-x/develop/mid/sources/glibc/glibc-2.3.6-libgcc_eh-1.patch" \
+            || { echo "libgcc_eh patch failed"; exit 1; }
+    fi
     # Patch glibc-2.3.6 configure: its make version check only accepts 3.79/3.8x
     # and rejects GNU make 4.x ("too old"). Host-side build fix only; does not
     # affect target code. Idempotent.
@@ -240,21 +262,21 @@ PYEOF
     fi
     # Stub out manual/ (texinfo docs): both make 3.82 and 4.x refuse its
     # "mixed implicit and normal rules" (fatal), and the docs are not needed
-    # for the sysroot. Everything else in glibc 2.3.6 builds fine.
-    if ! grep -q 'JZ-TOOLCHAIN-REBUILD-STUB' "$GLIBC_VER/manual/Makefile"; then
-        cat > "$GLIBC_VER/manual/Makefile" <<'EOF'
+    # for the sysroot. Still produce EMPTY per-subdir stamp files the
+    # top-level/elf rules expect (elf/dl-allobjs.os needs manual/stamp.os;
+    # stamp contents are object lists — manual has none). Rewritten
+    # unconditionally (idempotent; an earlier @true-only stub may linger).
+    cat > "$GLIBC_VER/manual/Makefile" <<'EOF'
 # JZ-TOOLCHAIN-REBUILD-STUB: manual (texinfo docs) disabled — its rules are
 # rejected by GNU make >= 3.81/4.x ("mixed implicit and normal rules") and the
-# documentation is not needed for the cross sysroot.
-# Still produce the per-subdir stamp files the top-level rules expect
-# (libc_pic.a depends on manual/stamp.os etc.). Build dir is ../glibc-build
-# relative to this source dir (fixed layout of build-tc412.sh).
-.PHONY: all subdir_lib subdir_all install clean distclean real-clean
-all subdir_lib subdir_all install clean distclean real-clean:
-	@mkdir -p ../glibc-build/manual; \
-	for s in o os op oS oP; do echo manual > ../glibc-build/manual/stamp.$$s; done
+# documentation is not needed for the cross sysroot. Emits empty stamp files.
+# Build dir is ../glibc-build relative to this source dir (fixed layout).
+.PHONY: all subdir_lib subdir_all subdir_install install clean distclean real-clean
+all subdir_lib subdir_all subdir_install install clean distclean real-clean:
+	@mkdir -p ../../glibc-build/manual; \
+	for s in o os op oS oP; do : > ../../glibc-build/manual/stamp.$$s; done; \
+	: > ../../glibc-build/manual/stubs
 EOF
-    fi
     rm -rf "$BUILD/glibc-build"; mkdir -p "$BUILD/glibc-build"
     cd "$BUILD/glibc-build"
     cat > config.cache <<EOF
@@ -283,9 +305,10 @@ EOF
     ( cd "$BUILD/glibc-inst/usr" && tar cfz "$BUILD/glibc-build/glibc-usr.tgz" . )
     ( cd "$INSTALL/mipsel-linux" && tar xzf "$BUILD/glibc-build/glibc-usr.tgz" \
         && tar xfz "$BUILD/glibc-build/glibc-lib.tgz" )
-    # kernel headers into the sysroot include (guide copies these dirs verbatim)
-    ( cd "$HDRS" && cp -afr asm asm-mips asm-generic linux mtd scsi sound \
-        "$INSTALL/mipsel-linux/include/" )
+    # kernel headers into the sysroot include (guide copies these dirs
+    # verbatim; the public bundle lacks asm-mips/scsi — copy what exists)
+    ( cd "$HDRS" && for d in asm asm-mips asm-generic linux mtd scsi sound; do
+        [ -e "$d" ] && cp -afr "$d" "$INSTALL/mipsel-linux/include/"; done )
     # fix the libc.so / libpthread.so linker scripts (guide sed step)
     sed -i -e 's,/usr/lib/,,g' -e 's,/lib/,,g' \
         "$INSTALL/mipsel-linux/lib/libpthread.so" "$INSTALL/mipsel-linux/lib/libc.so"
