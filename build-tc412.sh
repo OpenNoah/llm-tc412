@@ -125,11 +125,11 @@ s2b_make382() {
         ../make-3.82/configure --prefix="$BUILD/make382"
         # make-3.82's bundled glob.c references __alloca/__stat which modern
         # glibc no longer provides; redirect via -D (host-side helper only).
-        make CFLAGS="-O2 -std=gnu89 -fpermissive -w -D__alloca=__builtin_alloca -D__stat=stat" -j"$JOBS"
+        make CFLAGS="-O2 -std=gnu89 -fpermissive -fcommon -w -D__alloca=__builtin_alloca -D__stat=stat" -j"$JOBS"
         make install
     fi
     [ -x "$BUILD/make382/bin/make" ] || { echo "make382 install missing"; exit 1; }
-    "$BUILD/make382/bin/make" --version | head -1
+    # (version print omitted: `| head -1` + pipefail => SIGPIPE rc=141)
 }
 
 # --------------------------------------------------------------- stage 3: glibc
@@ -187,6 +187,74 @@ print("patched csu/Makefile version-info echo -> printf")
 PYEOF
         grep -q "Available extensions" "$GLIBC_VER/csu/Makefile" || exit 1
     fi
+    # Reconstructed "glibc-2.3.6-jz.patch" part 2: sysdeps/mips/dl-machine.h
+    # RESOLVE-tail functions use `static inline`, but they are designed to be
+    # nested inside _dl_relocate_object (dl-reloc.c's second dynamic-link.h
+    # include) — nested `static` is an invalid storage class for gcc 4.x.
+    # i386/sh dl-machine.h use `auto inline void __attribute((always_inline))`
+    # for exactly these functions; mirror that (ground-truth prebuilt gcc 4.1.2
+    # rejects the vanilla form identically, proving Ingenic patched their tree).
+    local DLM="$GLIBC_VER/sysdeps/mips/dl-machine.h"
+    if ! grep -q 'RECONSTRUCTED-JZ-PATCH-2' "$DLM"; then
+        python3 - "$DLM" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+assert 'RECONSTRUCTED-JZ-PATCH-2' not in s
+subs = [
+("""static inline void
+#ifdef RTLD_BOOTSTRAP
+  __attribute__ ((always_inline))
+#endif
+elf_machine_rel (""",
+"""auto inline void /* RECONSTRUCTED-JZ-PATCH-2 */
+__attribute ((always_inline))
+elf_machine_rel ("""),
+("""static inline void
+elf_machine_rel_relative (""",
+"""auto inline void /* RECONSTRUCTED-JZ-PATCH-2 */
+__attribute ((always_inline))
+elf_machine_rel_relative ("""),
+("""static inline void
+elf_machine_lazy_rel (""",
+"""auto inline void /* RECONSTRUCTED-JZ-PATCH-2 */
+__attribute ((always_inline))
+elf_machine_lazy_rel ("""),
+("""static inline void
+elf_machine_got_rel (""",
+"""auto inline void /* RECONSTRUCTED-JZ-PATCH-2 */
+__attribute ((always_inline))
+elf_machine_got_rel ("""),
+("""static inline int
+elf_machine_runtime_setup (""",
+"""auto inline int /* RECONSTRUCTED-JZ-PATCH-2 */
+__attribute ((always_inline))
+elf_machine_runtime_setup ("""),
+]
+for old, new in subs:
+    assert old in s, "dl-machine.h pattern not found: %r" % old[:60]
+    s = s.replace(old, new)
+open(p, 'w').write(s)
+print("patched mips dl-machine.h RESOLVE tail (5 functions)")
+PYEOF
+    fi
+    # Stub out manual/ (texinfo docs): both make 3.82 and 4.x refuse its
+    # "mixed implicit and normal rules" (fatal), and the docs are not needed
+    # for the sysroot. Everything else in glibc 2.3.6 builds fine.
+    if ! grep -q 'JZ-TOOLCHAIN-REBUILD-STUB' "$GLIBC_VER/manual/Makefile"; then
+        cat > "$GLIBC_VER/manual/Makefile" <<'EOF'
+# JZ-TOOLCHAIN-REBUILD-STUB: manual (texinfo docs) disabled — its rules are
+# rejected by GNU make >= 3.81/4.x ("mixed implicit and normal rules") and the
+# documentation is not needed for the cross sysroot.
+# Still produce the per-subdir stamp files the top-level rules expect
+# (libc_pic.a depends on manual/stamp.os etc.). Build dir is ../glibc-build
+# relative to this source dir (fixed layout of build-tc412.sh).
+.PHONY: all subdir_lib subdir_all install clean distclean real-clean
+all subdir_lib subdir_all install clean distclean real-clean:
+	@mkdir -p ../glibc-build/manual; \
+	for s in o os op oS oP; do echo manual > ../glibc-build/manual/stamp.$$s; done
+EOF
+    fi
     rm -rf "$BUILD/glibc-build"; mkdir -p "$BUILD/glibc-build"
     cd "$BUILD/glibc-build"
     cat > config.cache <<EOF
@@ -203,7 +271,9 @@ EOF
         --prefix=/usr \
         --with-headers="$HDRS" \
         --cache-file=config.cache
-    "$BUILD/make382/bin/make" CFLAGS="-O2" -j"$JOBS"
+    # Serial build: glibc 2.3.6's makefiles race on `mkdir` under -j (and the
+    # manual/ stub stamps interleave badly). Correctness > speed here.
+    "$BUILD/make382/bin/make" CFLAGS="-O2"
     # install into staging root, then lay out the sysroot like the guide does
     rm -rf "$BUILD/glibc-inst"; mkdir -p "$BUILD/glibc-inst"
     "$BUILD/make382/bin/make" install_root="$BUILD/glibc-inst" install
