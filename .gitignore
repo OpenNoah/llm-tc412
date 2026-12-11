@@ -1,0 +1,10 @@
+# big downloaded/extracted material — not tracked
+src/*.tar.*
+ingenic/
+ingenic-x/
+mid-x/
+build/
+install/
+logs/
+*.partial
+guide.txt
