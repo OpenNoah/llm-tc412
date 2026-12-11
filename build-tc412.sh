@@ -8,6 +8,7 @@
 #
 # Usage: ./build-tc412.sh [stage ...]     (default: all)
 set -eu
+set -o pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"          # .../build/tc412
 WS="$(cd "$ROOT/../.." && pwd)"                # workspace root
@@ -39,10 +40,17 @@ stage() {  # stage N description
         return 0
     fi
     echo "== stage $n: $*"
-    "$@" > "$LOGS/stage$n.log" 2>&1 || {
-        echo "!! stage $n FAILED — see $LOGS/stage$n.log"; tail -30 "$LOGS/stage$n.log"; exit 1; }
-    touch "$mark"
-    echo "== stage $n: OK (log: $LOGS/stage$n.log)"
+    # Run in a subshell that re-enables errexit: the `if` context would
+    # otherwise suppress set -e inside the stage function (false-success bug).
+    if ( set -e; "$@" ) > "$LOGS/stage$n.log" 2>&1; then
+        touch "$mark"
+        echo "== stage $n: OK (log: $LOGS/stage$n.log)"
+    else
+        local rc=$?
+        echo "!! stage $n FAILED (rc=$rc) — see $LOGS/stage$n.log"
+        tail -30 "$LOGS/stage$n.log"
+        exit "$rc"
+    fi
 }
 
 # ---------------------------------------------------------------- stage 0: unpack
@@ -115,9 +123,12 @@ s2b_make382() {
         tar xzf "$SRC/make-3.82.tar.gz"
         mkdir -p make382-build && cd make382-build
         ../make-3.82/configure --prefix="$BUILD/make382"
-        make CFLAGS="-O2 -std=gnu89 -fpermissive -w" -j"$JOBS"
+        # make-3.82's bundled glob.c references __alloca/__stat which modern
+        # glibc no longer provides; redirect via -D (host-side helper only).
+        make CFLAGS="-O2 -std=gnu89 -fpermissive -w -D__alloca=__builtin_alloca -D__stat=stat" -j"$JOBS"
         make install
     fi
+    [ -x "$BUILD/make382/bin/make" ] || { echo "make382 install missing"; exit 1; }
     "$BUILD/make382/bin/make" --version | head -1
 }
 
