@@ -17,20 +17,20 @@ verification of the native rebuild).
 
 ## Sources & provenance (all sha1-verified)
 
-| file | origin | sha1 (see ../sha1sum.log for NAS-verified ones) |
+| file | origin | sha1 (see ../sha1sum.log for the verified ones) |
 |---|---|---|
 | `src/binutils-2.17.tar.bz2` | mirrors.kernel.org/gnu/binutils | (vanilla GNU) |
 | `src/gcc-4.1.2.tar.bz2` | mirrors.kernel.org/gnu/gcc | (vanilla GNU) |
 | `src/glibc-2.3.6.tar.gz` | mirrors.kernel.org/gnu/glibc | (vanilla GNU) |
 | `src/glibc-ports-2.3.6.tar.bz2` | mirrors.kernel.org/gnu/glibc | (vanilla GNU) |
 | `src/glibc-linuxthreads-2.3.6.tar.gz` | mirrors.kernel.org/gnu/glibc | (vanilla GNU) |
-| `ingenic/jz-crosstools-src.tar.bz2` | NAS backup of ftp.ingenic.cn (Ingenic toolchain source bundle: patches + build-mips-cross-tools.sh for the glibc-2.6.1 variant) | 9ac98bf5eadcf8b4beab511ddf4f49d93ea9edb3 |
-| `ingenic/mid-src.tgz` | NAS backup (Ingenic "mid" sources: gcc-4.1.2 patches, glibc-2.3.6 + crosstool patches, linux-kernel-headers) | 7d292a33b19a3a89457af7dc815986db5c2ede70 |
-| `ingenic/mips_toolchain_guide_EN.pdf` | NAS backup (Ingenic "mips_toolchain_guide", 2010-03-04) — **the authoritative build recipe for mipseltools-gcc412-lnx26 (gcc 4.1.2 + glibc 2.3.6 + binutils 2.17)** | 3659c3008ca1b00a60e6124b4db49be129652804 |
-| `ingenic/linux-2.6.24.3*.tar.bz2/.patch.gz` | NAS backup (kernel + jz patches) | see ../sha1sum.log |
-| `ingenic/jpeg-6b-idctmxu-jz4740-080422.tgz`, `ingenic/tslib-jz.tar.gz`, `ingenic/root-jz-20100304.tar.bz2`, `ingenic/qt-embedded-2.3.5.tgz`, `ingenic/qtopia-*`, `ingenic/tmake-1.13.tar.gz` | NAS backup (reference material for later stages) | see ../sha1sum.log |
+| `ingenic/jz-crosstools-src.tar.bz2` | backup of ftp.ingenic.cn, from noah-repo (Ingenic toolchain source bundle: patches + build-mips-cross-tools.sh for the glibc-2.6.1 variant) | 9ac98bf5eadcf8b4beab511ddf4f49d93ea9edb3 |
+| `ingenic/mid-src.tgz` | backup of ftp.ingenic.cn, from noah-repo (Ingenic "mid" sources: gcc-4.1.2 patches, glibc-2.3.6 + crosstool patches, linux-kernel-headers) | 7d292a33b19a3a89457af7dc815986db5c2ede70 |
+| `ingenic/mips_toolchain_guide_EN.pdf` | backup of ftp.ingenic.cn, from noah-repo (Ingenic "mips_toolchain_guide", 2010-03-04) — **the authoritative build recipe for mipseltools-gcc412-lnx26 (gcc 4.1.2 + glibc 2.3.6 + binutils 2.17)** | 3659c3008ca1b00a60e6124b4db49be129652804 |
+| `ingenic/linux-2.6.24.3*.tar.bz2/.patch.gz` | backup of ftp.ingenic.cn, from noah-repo (kernel + jz patches) | see ../sha1sum.log |
+| `ingenic/jpeg-6b-idctmxu-jz4740-080422.tgz`, `ingenic/tslib-jz.tar.gz`, `ingenic/root-jz-20100304.tar.bz2`, `ingenic/qt-embedded-2.3.5.tgz`, `ingenic/qtopia-*`, `ingenic/tmake-1.13.tar.gz` | backup of ftp.ingenic.cn, from noah-repo (reference material for later stages) | see ../sha1sum.log |
 
-NAS base: files from noah-repo (user's backup of ftp.ingenic.cn;
+Source: backup of ftp.ingenic.cn, from noah-repo (`fetch-ingenic.sh` copies the files;
 `../sha1sum.log` lists verified checksums).
 
 ## Build recipe (from the guide, `guide.txt` lines ~150-300)
@@ -92,7 +92,7 @@ must be verified by A/B against the prebuilt toolchain):
 ## Layout
 
 - `src/` — vanilla tarballs (git-ignored)
-- `ingenic/`, `ingenic-x/`, `mid-x/` — NAS downloads + extractions (git-ignored)
+- `ingenic/`, `ingenic-x/`, `mid-x/` — copied files + extractions (git-ignored)
 - `build/` — out-of-tree build dirs (git-ignored)
 - `install/` — final toolchain prefix `$INSTALL` (git-ignored)
 - `logs/` — per-stage build logs (git-ignored except summaries)

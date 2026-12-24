@@ -1,10 +1,13 @@
 #!/bin/bash
-# Download Ingenic FTP backup files from NAS with sha1 verification.
+# Copy the files of the ftp.ingenic.cn backup from noah-repo, with sha1 verification.
+# INGENIC_SRC: directory that holds them (flat, same file names).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-BASE="${INGENIC_MIRROR:?set INGENIC_MIRROR to the base address of a copy of the ftp.ingenic.cn backup}"
+SRC="${INGENIC_SRC:-$HOME/noah-repo/assets/toolchain/ingenic}"
 DEST="$HERE/ingenic"
 LOG="$HERE/sha1sum.log"
+[ -d "$SRC" ] || { echo "no such directory: $SRC (set INGENIC_SRC)"; exit 1; }
+SRC="$(cd "$SRC" && pwd)"
 mkdir -p "$DEST"
 cd "$DEST" || exit 1
 
@@ -43,8 +46,8 @@ for f in "${FILES[@]}"; do
             continue
         fi
     fi
-    echo "GET $f"
-    wget -q --timeout=120 --tries=3 -O "$name.partial" "$BASE/$f" || { echo "FAIL $f"; rm -f "$name.partial"; continue; }
+    echo "COPY $f"
+    cp -- "$SRC/$name" "$name.partial" || { echo "FAIL $f"; rm -f "$name.partial"; continue; }
     want=$(grep -F "./$f" "$LOG" | awk '{print $1}')
     got=$(sha1sum "$name.partial" | awk '{print $1}')
     if [ -n "$want" ] && [ "$want" = "$got" ]; then
